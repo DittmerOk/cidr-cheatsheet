@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шпаргалка по CIDR и маскам сети</title>
+<meta name="description" content="Интерактивная шпаргалка: CIDR, маски подсети, адрес сети, broadcast и количество хостов.">
+<style>
+:root{
+  --bg:#f7f6f2;--surface:#ffffff;--neutral:#efede6;--text:#1f1e1c;--muted:#6b6a65;--border:rgba(0,0,0,.1);
+  --net-bg:#EEEDFE;--net-fg:#3C3489;--host-bg:#E1F5EE;--host-fg:#085041;--accent:#185FA5;--danger:#A32D2D;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#141413;--surface:#1f1f1e;--neutral:#2a2a28;--text:#ecebe6;--muted:#a3a29c;--border:rgba(255,255,255,.1);
+  --net-bg:#3C3489;--net-fg:#CECBF6;--host-bg:#085041;--host-fg:#9FE1CB;--accent:#85B7EB;--danger:#F09595;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:28px;font-weight:600;margin:0 0 .25rem}
+h2{font-size:20px;font-weight:600;margin:2.5rem 0 .75rem}
+.lead{color:var(--muted);margin:0 0 1.5rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.25rem}
+.row{display:flex;gap:12px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
+.lab{font-size:14px;color:var(--muted);min-width:120px}
+.val{font-family:var(--mono);font-size:15px}
+input[type=text]{flex:1;min-width:180px;height:36px;padding:0 10px;font:15px var(--mono);color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:8px}
+input[type=range]{flex:1;min-width:180px;accent-color:var(--accent)}
+.bits{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:1rem 0}
+.oct{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.b{font-family:var(--mono);font-size:12px;text-align:center;padding:6px 0;border-radius:4px}
+.n{background:var(--net-bg);color:var(--net-fg)}.h{background:var(--host-bg);color:var(--host-fg)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin-bottom:12px}
+.legend .b{display:inline-block;padding:1px 8px;margin-right:4px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:1rem}
+.m{background:var(--neutral);border-radius:8px;padding:12px}
+.m p{margin:0}.m .k{font-size:13px;color:var(--muted)}.m .v{font-size:20px;font-weight:600;font-family:var(--mono)}
+.err{font-size:13px;color:var(--danger)}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:500}
+td.mono{font-family:var(--mono)}
+tr.anchor td{font-weight:600}
+tr.sel td{background:var(--net-bg);color:var(--net-fg)}
+tbody tr{cursor:pointer}
+code{font-family:var(--mono);background:var(--neutral);padding:1px 5px;border-radius:4px;font-size:.92em}
+ol,ul{padding-left:1.3rem}
+li{margin:.25rem 0}
+footer{margin-top:3rem;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1>Шпаргалка по CIDR и маскам сети</h1>
+<p class="lead">Двигайте ползунок или кликните строку таблицы: видно, какие биты адреса относятся к сети, а какие к хостам.</p>
+
+<section class="card" aria-label="Калькулятор подсети">
+  <div class="row"><label class="lab" for="ip">IP-адрес</label><input type="text" id="ip" value="192.168.1.100" autocomplete="off" spellcheck="false"><span class="err" id="err" role="alert"></span></div>
+  <div class="row"><label class="lab" for="c">CIDR</label><input type="range" id="c" min="0" max="32" step="1" value="26"><span class="val" id="co" style="min-width:40px">/26</span></div>
+  <div class="bits" id="bits" aria-hidden="true"></div>
+  <div class="legend"><span><span class="b n">1</span>биты сети</span><span><span class="b h">0</span>биты хостов</span></div>
+  <div class="row"><span class="lab">Маска</span><span class="val" id="mask"></span></div>
+  <div class="row"><span class="lab">Адрес сети</span><span class="val" id="net"></span></div>
+  <div class="row"><span class="lab">Первый хост</span><span class="val" id="fh"></span></div>
+  <div class="row"><span class="lab">Последний хост</span><span class="val" id="lh"></span></div>
+  <div class="row"><span class="lab">Broadcast</span><span class="val" id="bc"></span></div>
+  <div class="cards">
+    <div class="m"><p class="k">Всего адресов</p><p class="v" id="tot"></p></div>
+    <div class="m"><p class="k">Хостов</p><p class="v" id="hosts"></p></div>
+    <div class="m"><p class="k">Шаг блока</p><p class="v" id="step"></p></div>
+  </div>
+</section>
+
+<h2>Как считать за 30 секунд</h2>
+<ol>
+  <li>Запомните ряд степеней двойки: <code>128 64 32 16 8 4 2 1</code>.</li>
+  <li>Маски — накопительная сумма этого ряда: <code>128 192 224 240 248 252 254 255</code>.</li>
+  <li>Опорные точки: <code>/8</code>, <code>/16</code>, <code>/24</code>, <code>/32</code> — это 1, 2, 3 и 4 октета из <code>255</code>. Остальное отсчитывайте от ближайшей.</li>
+  <li>Найдите «интересный» октет (не 255 и не 0). Шаг блока = <code>256 − маска</code> в этом октете.</li>
+  <li>Сети начинаются с чисел, кратных шагу. Адрес сети — ближайшее кратное не больше вашего числа, broadcast — следующая сеть минус 1.</li>
+  <li>Всего адресов = <code>2^(32 − CIDR)</code>, хостов = всего − 2 (адрес сети и broadcast).</li>
+</ol>
+<p><strong>Пример:</strong> <code>192.168.1.100/26</code> → маска <code>255.255.255.192</code>, шаг 64, сети 0, 64, 128, 192. Число 100 в блоке 64–127: сеть <code>.64</code>, broadcast <code>.127</code>, хосты <code>.65–.126</code>, 62 шт.</p>
+
+<h2>Полная таблица /0–/32</h2>
+<div class="card tbl-wrap">
+  <table>
+    <thead><tr><th>CIDR</th><th>Маска</th><th>Всего адресов</th><th>Хостов</th><th>Где встречается</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<h2>Закономерности</h2>
+<ul>
+  <li>Ряд масок повторяется в каждом октете: сравните <code>/1–/8</code>, <code>/9–/16</code>, <code>/17–/24</code>, <code>/25–/32</code>.</li>
+  <li>+1 к CIDR вдвое уменьшает сеть, −1 вдвое увеличивает.</li>
+  <li>Первый адрес сети — адрес сети, последний — broadcast; хосты — всё между ними.</li>
+  <li><code>/31</code> и <code>/32</code> — особые случаи: связь «точка–точка» и один адрес.</li>
+</ul>
+
+<footer>Частные диапазоны (RFC 1918): <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>.</footer>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const toIp=n=>[24,16,8,0].map(s=>(n>>>s)&255).join('.');
+const maskOf=c=>c===0?0:(0xFFFFFFFF<<(32-c))>>>0;
+const fmt=n=>n.toLocaleString('ru-RU');
+const hostsOf=c=>c===32?1:c===31?2:Math.pow(2,32-c)-2;
+const notes={0:'весь интернет, маршрут по умолчанию',8:'огромные сети, 10.0.0.0/8',12:'частный 172.16.0.0/12',16:'крупные сети, 192.168.0.0/16',22:'средний офис, ~1000 хостов',24:'дом, небольшой офис',30:'связь двух роутеров',31:'точка–точка без broadcast',32:'один конкретный адрес'};
+
+function parse(s){
+  const p=s.trim().split('.');
+  if(p.length!==4)return null;
+  const v=p.map(x=>x===''?NaN:Number(x));
+  if(v.some(x=>!Number.isInteger(x)||x<0||x>255))return null;
+  return((v[0]<<24)|(v[1]<<16)|(v[2]<<8)|v[3])>>>0;
+}
+
+function buildTable(){
+  let h='';
+  for(let c=0;c<=32;c++){
+    const anchor=c%8===0?' anchor':'';
+    const total=Math.pow(2,32-c);
+    h+='<tr class="'+anchor+'" data-c="'+c+'"><td class="mono">/'+c+'</td><td class="mono">'+toIp(maskOf(c))+'</td><td class="mono">'+fmt(total)+'</td><td class="mono">'+(c===0?'—':fmt(hostsOf(c)))+'</td><td>'+(notes[c]||'')+'</td></tr>';
+  }
+  $('tbody').innerHTML=h;
+  $('tbody').addEventListener('click',e=>{
+    const tr=e.target.closest('tr');if(!tr)return;
+    $('c').value=tr.dataset.c;draw();
+    window.scrollTo({top:0,behavior:'smooth'});
+  });
+}
+
+function draw(){
+  const c=+$('c').value;
+  $('co').textContent='/'+c;
+  document.querySelectorAll('#tbody tr').forEach(tr=>tr.classList.toggle('sel',+tr.dataset.c===c));
+  const ip=parse($('ip').value);
+  if(ip===null){$('err').textContent='Введите адрес вида 192.168.1.10';return}
+  $('err').textContent='';
+  const mask=maskOf(c);
+  const net=(ip&mask)>>>0, bc=(net|(~mask>>>0))>>>0;
+  let h='';
+  for(let o=0;o<4;o++){
+    h+='<div class="oct">';
+    for(let i=0;i<8;i++){const k=o*8+i;h+='<div class="b '+(k<c?'n':'h')+'">'+((ip>>>(31-k))&1)+'</div>'}
+    h+='</div>';
+  }
+  $('bits').innerHTML=h;
+  $('mask').textContent=toIp(mask);
+  $('net').textContent=toIp(net);
+  $('bc').textContent=toIp(bc);
+  $('tot').textContent=fmt(Math.pow(2,32-c));
+  $('hosts').textContent=fmt(hostsOf(c));
+  $('fh').textContent=c>=31?toIp(net):toIp(net+1);
+  $('lh').textContent=c>=31?toIp(bc):toIp(bc-1);
+  if(c===32){$('step').textContent='1'}
+  else{
+    const octIdx=Math.floor(c/8);
+    const octMask=(mask>>>(24-8*octIdx))&255;
+    $('step').textContent=(256-octMask)+' (окт. '+(octIdx+1)+')';
+  }
+}
+$('c').addEventListener('input',draw);
+$('ip').addEventListener('input',draw);
+buildTable();draw();
+</script>
+</body>
+</html>
